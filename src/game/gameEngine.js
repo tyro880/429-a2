@@ -19,7 +19,7 @@ export class GameEngine {
     
     this.MAX_HEALTH = 100
     this.MISS_DAMAGE = 5
-    this.HOLD_TICK_INTERVAL = 200
+    this.HOLD_TICK_INTERVAL = 1000
 
     this.notes = [...this.song.notes]
     this.activeNotes = []
@@ -152,10 +152,10 @@ export class GameEngine {
       const note = activeHold.note
       const releaseDiff = currentTime - note.endTime
       
-      if (Math.abs(releaseDiff) <= 150) {
-        this.endHold(note, track, 'PERFECT')
-      } else if (releaseDiff < 0) {
+      if (releaseDiff < 0) {
         this.endHold(note, track, 'MISS')
+      } else if (releaseDiff <= 150) {
+        this.endHold(note, track, 'PERFECT')
       } else {
         this.endHold(note, track, 'GOOD')
       }
@@ -552,11 +552,6 @@ export class GameEngine {
       
       const note = activeHold.note
       
-      if (!this.keyStates[track]) {
-        this.endHold(note, track, 'MISS')
-        continue
-      }
-      
       this.holdTickTimers[track] += deltaTime * 1000
       if (this.holdTickTimers[track] >= this.HOLD_TICK_INTERVAL) {
         this.holdTickTimers[track] -= this.HOLD_TICK_INTERVAL
@@ -569,8 +564,10 @@ export class GameEngine {
         this.updateCombo()
       }
       
-      if (currentTime >= note.endTime + 150) {
-        this.endHold(note, track, 'PERFECT')
+      if (currentTime >= note.endTime + 300) {
+        if (this.keyStates[track]) {
+          this.endHold(note, track, 'PERFECT')
+        }
       }
     }
   }
