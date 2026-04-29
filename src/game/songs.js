@@ -34,8 +34,10 @@ export const songs = [
 function generateNotes(bpm, duration) {
   const notes = []
   const beatInterval = 60000 / bpm
-  const noteInterval = beatInterval / 2
-  const startTime = 2000
+  const eighthInterval = beatInterval / 2
+  const sixteenthInterval = beatInterval / 4
+  
+  const startTime = 1500
   const endTime = duration - 500
   
   const trackOccupied = [
@@ -49,7 +51,7 @@ function generateNotes(bpm, duration) {
     const occupied = trackOccupied[track]
     for (let i = 0; i < occupied.length; i++) {
       const interval = occupied[i]
-      if (!(noteEndTime < interval.start - 50 || noteStartTime > interval.end + 50)) {
+      if (!(noteEndTime < interval.start - 30 || noteStartTime > interval.end + 30)) {
         return false
       }
     }
@@ -74,12 +76,15 @@ function generateNotes(bpm, duration) {
   }
   
   let time = startTime
+  let beatCount = 0
   
   while (time < endTime) {
-    const isHold = Math.random() < 0.25
+    const isStrongBeat = beatCount % 2 === 0
+    const isVeryStrongBeat = beatCount % 4 === 0
     
-    if (isHold) {
-      const holdDuration = noteInterval * (1.5 + Math.random() * 2.5)
+    if (isVeryStrongBeat && Math.random() < 0.35) {
+      const holdBeats = 1 + Math.floor(Math.random() * 3)
+      const holdDuration = holdBeats * eighthInterval
       const noteEndTime = Math.min(time + holdDuration, duration - 100)
       
       const track = findAvailableTrack(time, noteEndTime)
@@ -92,9 +97,10 @@ function generateNotes(bpm, duration) {
           endTime: noteEndTime
         })
         markTrackOccupied(track, time, noteEndTime)
-        time = noteEndTime + noteInterval * 0.3
+        time = noteEndTime + sixteenthInterval
+        beatCount += holdBeats
       } else {
-        time += noteInterval * 0.5
+        time += sixteenthInterval
       }
     } else {
       const noteEndTime = time + 50
@@ -109,7 +115,21 @@ function generateNotes(bpm, duration) {
         markTrackOccupied(track, time, noteEndTime)
       }
       
-      time += noteInterval * (0.7 + Math.random() * 1.3)
+      if (isStrongBeat && Math.random() < 0.7) {
+        time += sixteenthInterval
+        const track2 = findAvailableTrack(time, time + 50)
+        if (track2 !== null && track2 !== track) {
+          notes.push({
+            time: time,
+            track: track2,
+            type: 'normal'
+          })
+          markTrackOccupied(track2, time, time + 50)
+        }
+      }
+      
+      time += eighthInterval - sixteenthInterval
+      beatCount++
     }
   }
   

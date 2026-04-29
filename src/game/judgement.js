@@ -15,6 +15,11 @@ export const JUDGEMENT_WINDOW = {
   MISS: 200
 }
 
+export const HOLD_WINDOW = {
+  START: 500,
+  END: 150
+}
+
 export const SCORE = {
   PERFECT: 100,
   GOOD: 50,

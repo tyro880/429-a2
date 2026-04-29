@@ -1,4 +1,4 @@
-import { judge, JUDGEMENT, NOTE_TYPE, getTrackKey, getKeyTrack, getTrackColor, getJudgementColor, getHoldColor, SCORE } from './judgement'
+import { judge, JUDGEMENT, NOTE_TYPE, getTrackKey, getKeyTrack, getTrackColor, getJudgementColor, getHoldColor, SCORE, HOLD_WINDOW } from './judgement'
 
 export class GameEngine {
   constructor(options) {
@@ -76,6 +76,8 @@ export class GameEngine {
       { active: false, intensity: 0 },
       { active: false, intensity: 0 }
     ]
+    
+    this.holdTickEffects = []
 
     this.animationId = null
     
@@ -123,9 +125,11 @@ export class GameEngine {
       const note = this.activeNotes[i]
       if (note.track !== track || note.hit || note.holdStarted) continue
       
+      const window = note.type === NOTE_TYPE.HOLD ? HOLD_WINDOW.START : 200
       const diff = currentTime - note.time
       const absDiff = Math.abs(diff)
-      if (absDiff < closestDiff && diff <= 200 && diff >= -200) {
+      
+      if (absDiff < closestDiff && diff <= window && diff >= -window) {
         closestDiff = absDiff
         closestNote = { note, index: i }
       }
@@ -304,6 +308,14 @@ export class GameEngine {
   addHoldScore(track) {
     this.score += SCORE.HOLD_TICK
     this.updateScore()
+    
+    this.holdTickEffects.push({
+      track: track,
+      startTime: this.getCurrentTime(),
+      duration: 600,
+      y: this.HIT_LINE_Y,
+      score: SCORE.HOLD_TICK
+    })
   }
 
   missNote(note) {
@@ -447,6 +459,8 @@ export class GameEngine {
       { active: false, intensity: 0 },
       { active: false, intensity: 0 }
     ]
+    
+    this.holdTickEffects = []
     
     this.updateScore()
     this.updateCombo()
@@ -611,6 +625,13 @@ export class GameEngine {
         this.judgementPopups.splice(i, 1)
       }
     }
+    
+    for (let i = this.holdTickEffects.length - 1; i >= 0; i--) {
+      const effect = this.holdTickEffects[i]
+      if (currentTime - effect.startTime > effect.duration) {
+        this.holdTickEffects.splice(i, 1)
+      }
+    }
   }
 
   render() {
@@ -626,6 +647,7 @@ export class GameEngine {
     this.drawHitLine()
     this.drawParticles()
     this.drawJudgementPopups()
+    this.drawHoldTickEffects()
     this.drawComboDisplay()
     this.drawKeys()
   }
@@ -960,6 +982,56 @@ export class GameEngine {
       
       ctx.fillStyle = color
       ctx.fillText(text, 0, 0)
+      
+      ctx.shadowBlur = 0
+      ctx.restore()
+    }
+  }
+  
+  drawHoldTickEffects() {
+    const ctx = this.ctx
+    const currentTime = this.getCurrentTime()
+    
+    for (const effect of this.holdTickEffects) {
+      const elapsed = currentTime - effect.startTime
+      const progress = elapsed / effect.duration
+      
+      if (progress >= 1) continue
+      
+      const trackX = effect.track * this.TRACK_WIDTH + this.TRACK_WIDTH / 2
+      const baseY = this.HIT_LINE_Y - 30
+      const offsetY = -progress * 60
+      const scale = 1 + Math.sin(progress * Math.PI) * 0.3
+      const alpha = 1 - progress
+      
+      ctx.save()
+      ctx.translate(trackX, baseY + offsetY)
+      ctx.scale(scale, scale)
+      ctx.globalAlpha = alpha
+      
+      const holdColor = getHoldColor()
+      
+      ctx.shadowColor = holdColor
+      ctx.shadowBlur = 12
+      
+      const pulseSize = 20 + progress * 10
+      ctx.beginPath()
+      ctx.arc(0, 0, pulseSize, 0, Math.PI * 2)
+      ctx.strokeStyle = holdColor
+      ctx.lineWidth = 2
+      ctx.stroke()
+      
+      ctx.font = 'bold 20px Arial'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      
+      const scoreText = '+' + effect.score
+      
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)'
+      ctx.fillText(scoreText, 1, 1)
+      
+      ctx.fillStyle = holdColor
+      ctx.fillText(scoreText, 0, 0)
       
       ctx.shadowBlur = 0
       ctx.restore()
