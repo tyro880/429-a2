@@ -1,3 +1,8 @@
+export const NOTE_TYPE = {
+  NORMAL: 'normal',
+  HOLD: 'hold'
+}
+
 export const JUDGEMENT = {
   PERFECT: 'PERFECT',
   GOOD: 'GOOD',
@@ -13,7 +18,8 @@ export const JUDGEMENT_WINDOW = {
 export const SCORE = {
   PERFECT: 100,
   GOOD: 50,
-  MISS: 0
+  MISS: 0,
+  HOLD_TICK: 20
 }
 
 export function judge(noteTime, hitTime) {
@@ -56,6 +62,10 @@ export function getJudgementColor(judgement) {
 export function getTrackColor(track) {
   const colors = ['#ef4444', '#22c55e', '#3b82f6', '#a855f7']
   return colors[track] || '#ffffff'
+}
+
+export function getHoldColor() {
+  return '#a855f7'
 }
 
 export function getTrackKey(track) {

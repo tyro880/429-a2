@@ -10,6 +10,13 @@
         <span class="song-artist">{{ song?.artist }}</span>
       </div>
       
+      <div class="health-display">
+        <span class="health-label">HP</span>
+        <div class="health-bar-container">
+          <div class="health-bar" :class="{ low: healthPercent <= 30 }" :style="{ width: healthPercent + '%' }"></div>
+        </div>
+      </div>
+      
       <div class="score-display">
         <span class="score-label">SCORE</span>
         <span class="score-value">{{ formatScore(score) }}</span>
@@ -81,6 +88,8 @@ export default {
     const score = ref(0)
     const combo = ref(0)
     const maxCombo = ref(0)
+    const health = ref(100)
+    const healthPercent = ref(100)
     const judgements = reactive({
       perfect: 0,
       good: 0,
@@ -137,6 +146,11 @@ export default {
       }
     }
     
+    const handleHealthUpdate = (newHealth) => {
+      health.value = newHealth
+      healthPercent.value = newHealth
+    }
+    
     const handleGameOver = (result) => {
       emit('game-over', {
         ...result,
@@ -155,6 +169,7 @@ export default {
           onJudgement: handleJudgement,
           onScoreUpdate: handleScoreUpdate,
           onComboUpdate: handleComboUpdate,
+          onHealthUpdate: handleHealthUpdate,
           onGameOver: handleGameOver
         })
         
@@ -181,6 +196,8 @@ export default {
       score,
       combo,
       maxCombo,
+      health,
+      healthPercent,
       judgements,
       keyStates,
       formatScore,
@@ -242,6 +259,42 @@ export default {
 .song-info-display .song-artist {
   color: rgba(255, 255, 255, 0.5);
   font-size: 12px;
+}
+
+.health-display {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.health-label {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.health-bar-container {
+  width: 150px;
+  height: 16px;
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+.health-bar {
+  height: 100%;
+  background: linear-gradient(90deg, #22c55e 0%, #4ade80 50%, #22c55e 100%);
+  border-radius: 7px;
+  transition: width 0.3s ease;
+  box-shadow: 0 0 10px rgba(34, 197, 94, 0.5);
+}
+
+.health-bar.low {
+  background: linear-gradient(90deg, #ef4444 0%, #f87171 50%, #ef4444 100%);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.5);
 }
 
 .score-display {

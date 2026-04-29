@@ -40,15 +40,31 @@ function generateNotes(bpm, duration) {
   
   while (time < duration - 1000) {
     const track = Math.floor(Math.random() * 4)
+    const isHold = Math.random() < 0.25
     
-    notes.push({
-      time: time,
-      track: track,
-      type: 'normal'
-    })
-    
-    const nextNoteOffset = noteInterval * (0.8 + Math.random() * 1.5)
-    time += nextNoteOffset
+    if (isHold) {
+      const holdDuration = noteInterval * (1.5 + Math.random() * 3)
+      const holdEndTime = time + holdDuration
+      
+      notes.push({
+        time: time,
+        track: track,
+        type: 'hold',
+        duration: holdDuration,
+        endTime: holdEndTime
+      })
+      
+      time = holdEndTime + noteInterval * 0.5
+    } else {
+      notes.push({
+        time: time,
+        track: track,
+        type: 'normal'
+      })
+      
+      const nextNoteOffset = noteInterval * (0.8 + Math.random() * 1.5)
+      time += nextNoteOffset
+    }
   }
   
   notes.sort((a, b) => a.time - b.time)

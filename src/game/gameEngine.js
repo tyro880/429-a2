@@ -1,4 +1,4 @@
-import { judge, JUDGEMENT, getTrackKey, getKeyTrack, getTrackColor, getJudgementColor } from './judgement'
+import { judge, JUDGEMENT, NOTE_TYPE, getTrackKey, getKeyTrack, getTrackColor, getJudgementColor, getHoldColor, SCORE } from './judgement'
 
 export class GameEngine {
   constructor(options) {
@@ -8,6 +8,7 @@ export class GameEngine {
     this.onJudgement = options.onJudgement
     this.onScoreUpdate = options.onScoreUpdate
     this.onComboUpdate = options.onComboUpdate
+    this.onHealthUpdate = options.onHealthUpdate
     this.onGameOver = options.onGameOver
 
     this.NOTE_SPEED = 350
@@ -15,6 +16,10 @@ export class GameEngine {
     this.TRACK_WIDTH = this.canvas.width / 4
     this.NOTE_HEIGHT = 40
     this.NOTE_WIDTH = this.TRACK_WIDTH - 20
+    
+    this.MAX_HEALTH = 100
+    this.MISS_DAMAGE = 5
+    this.HOLD_TICK_INTERVAL = 200
 
     this.notes = [...this.song.notes]
     this.activeNotes = []
@@ -25,6 +30,7 @@ export class GameEngine {
     this.score = 0
     this.combo = 0
     this.maxCombo = 0
+    this.health = this.MAX_HEALTH
     this.judgements = {
       perfect: 0,
       good: 0,
@@ -43,11 +49,32 @@ export class GameEngine {
       3: false
     }
     
+    this.activeHolds = {
+      0: null,
+      1: null,
+      2: null,
+      3: null
+    }
+    
+    this.holdTickTimers = {
+      0: 0,
+      1: 0,
+      2: 0,
+      3: 0
+    }
+    
     this.trackHitEffects = [
       { active: false, alpha: 0, scale: 1 },
       { active: false, alpha: 0, scale: 1 },
       { active: false, alpha: 0, scale: 1 },
       { active: false, alpha: 0, scale: 1 }
+    ]
+    
+    this.trackHoldGlows = [
+      { active: false, intensity: 0 },
+      { active: false, intensity: 0 },
+      { active: false, intensity: 0 },
+      { active: false, intensity: 0 }
     ]
 
     this.animationId = null
@@ -82,6 +109,7 @@ export class GameEngine {
     const track = getKeyTrack(e.key)
     if (track !== undefined) {
       this.keyStates[track] = false
+      this.tryRelease(track)
     }
   }
 
@@ -93,20 +121,44 @@ export class GameEngine {
     
     for (let i = 0; i < this.activeNotes.length; i++) {
       const note = this.activeNotes[i]
-      if (note.track !== track || note.hit) continue
+      if (note.track !== track || note.hit || note.holdStarted) continue
       
-      const diff = Math.abs(currentTime - note.time)
-      if (diff < closestDiff && diff <= 200) {
-        closestDiff = diff
+      const diff = currentTime - note.time
+      const absDiff = Math.abs(diff)
+      if (absDiff < closestDiff && diff <= 200 && diff >= -200) {
+        closestDiff = absDiff
         closestNote = { note, index: i }
       }
     }
 
     if (closestNote) {
-      this.hitNote(closestNote.note, closestNote.index, currentTime)
+      if (closestNote.note.type === NOTE_TYPE.HOLD) {
+        this.startHold(closestNote.note, closestNote.index, currentTime)
+      } else {
+        this.hitNote(closestNote.note, closestNote.index, currentTime)
+      }
     } else {
       this.showJudgement('MISS', track)
       this.resetCombo()
+      this.takeDamage()
+    }
+  }
+  
+  tryRelease(track) {
+    const currentTime = this.getCurrentTime()
+    const activeHold = this.activeHolds[track]
+    
+    if (activeHold) {
+      const note = activeHold.note
+      const releaseDiff = currentTime - note.endTime
+      
+      if (Math.abs(releaseDiff) <= 150) {
+        this.endHold(note, track, 'PERFECT')
+      } else if (releaseDiff < 0) {
+        this.endHold(note, track, 'MISS')
+      } else {
+        this.endHold(note, track, 'GOOD')
+      }
     }
   }
 
@@ -147,7 +199,111 @@ export class GameEngine {
     } else {
       this.showJudgement('MISS', note.track)
       this.resetCombo()
+      this.takeDamage()
     }
+  }
+  
+  startHold(note, index, hitTime) {
+    const result = judge(note.time, hitTime)
+    
+    if (result) {
+      note.holdStarted = true
+      note.holdStartJudgement = result.judgement
+      
+      this.activeHolds[note.track] = {
+        note: note,
+        index: index,
+        startTime: hitTime,
+        lastTickTime: hitTime
+      }
+      
+      this.holdTickTimers[note.track] = 0
+      this.trackHoldGlows[note.track].active = true
+      
+      this.addJudgementPopup(result.judgement, note.track)
+      this.addTrackFlash(note.track, result.judgement)
+
+      if (result.judgement === 'PERFECT' || result.judgement === 'GOOD') {
+        this.combo++
+        if (this.combo > this.maxCombo) {
+          this.maxCombo = this.combo
+        }
+        this.updateCombo()
+      }
+
+      if (result.judgement === 'PERFECT') {
+        this.judgements.perfect++
+      } else if (result.judgement === 'GOOD') {
+        this.judgements.good++
+      } else {
+        this.judgements.miss++
+        this.resetCombo()
+        this.takeDamage()
+      }
+      
+      if (this.onJudgement) {
+        this.onJudgement(result.judgement, note.track)
+      }
+    } else {
+      this.showJudgement('MISS', note.track)
+      this.resetCombo()
+      this.takeDamage()
+    }
+  }
+  
+  endHold(note, track, judgement) {
+    const activeHold = this.activeHolds[track]
+    if (!activeHold) return
+    
+    note.hit = true
+    note.judgement = judgement
+    
+    this.activeHolds[track] = null
+    this.trackHoldGlows[track].active = false
+    
+    if (judgement === 'MISS') {
+      this.judgements.miss++
+      this.resetCombo()
+      this.takeDamage()
+    } else {
+      if (judgement === 'PERFECT') {
+        this.judgements.perfect++
+      } else if (judgement === 'GOOD') {
+        this.judgements.good++
+      }
+      
+      this.combo++
+      if (this.combo > this.maxCombo) {
+        this.maxCombo = this.combo
+      }
+      this.updateCombo()
+    }
+    
+    this.addJudgementPopup(judgement, track)
+    this.addTrackFlash(track, judgement)
+    
+    if (this.onJudgement) {
+      this.onJudgement(judgement, track)
+    }
+  }
+  
+  takeDamage() {
+    this.health = Math.max(0, this.health - this.MISS_DAMAGE)
+    this.updateHealth()
+    if (this.health <= 0 && this.isPlaying) {
+      this.endGame()
+    }
+  }
+  
+  updateHealth() {
+    if (this.onHealthUpdate) {
+      this.onHealthUpdate(this.health)
+    }
+  }
+  
+  addHoldScore(track) {
+    this.score += SCORE.HOLD_TICK
+    this.updateScore()
   }
 
   missNote(note) {
@@ -157,6 +313,13 @@ export class GameEngine {
     this.resetCombo()
     this.showJudgement('MISS', note.track)
     this.addJudgementPopup('MISS', note.track)
+    
+    if (note.type === NOTE_TYPE.HOLD && this.activeHolds[note.track]) {
+      this.activeHolds[note.track] = null
+      this.trackHoldGlows[note.track].active = false
+    }
+    
+    this.takeDamage()
     
     if (this.onJudgement) {
       this.onJudgement('MISS', note.track)
@@ -250,10 +413,25 @@ export class GameEngine {
     this.score = 0
     this.combo = 0
     this.maxCombo = 0
+    this.health = this.MAX_HEALTH
     this.judgements = {
       perfect: 0,
       good: 0,
       miss: 0
+    }
+    
+    this.activeHolds = {
+      0: null,
+      1: null,
+      2: null,
+      3: null
+    }
+    
+    this.holdTickTimers = {
+      0: 0,
+      1: 0,
+      2: 0,
+      3: 0
     }
     
     this.trackHitEffects = [
@@ -263,8 +441,16 @@ export class GameEngine {
       { active: false, alpha: 0, scale: 1 }
     ]
     
+    this.trackHoldGlows = [
+      { active: false, intensity: 0 },
+      { active: false, intensity: 0 },
+      { active: false, intensity: 0 },
+      { active: false, intensity: 0 }
+    ]
+    
     this.updateScore()
     this.updateCombo()
+    this.updateHealth()
     
     this.gameLoop()
   }
@@ -312,7 +498,11 @@ export class GameEngine {
       if (!note.hit) {
         note.y += this.NOTE_SPEED * deltaTime
         
-        const noteHitTime = note.time
+        if (note.type === NOTE_TYPE.HOLD && note.holdStarted) {
+          continue
+        }
+        
+        const noteHitTime = note.type === NOTE_TYPE.HOLD ? note.endTime : note.time
         if (currentTime > noteHitTime + 150) {
           this.missNote(note)
         }
@@ -322,8 +512,11 @@ export class GameEngine {
         this.activeNotes.splice(i, 1)
       }
     }
+    
+    this.updateActiveHolds(currentTime, deltaTime)
 
     this.updateTrackEffects(deltaTime)
+    this.updateHoldGlows(deltaTime)
     this.updateParticles(deltaTime)
     this.cleanupEffects(currentTime)
 
@@ -347,6 +540,50 @@ export class GameEngine {
           effect.active = false
           effect.alpha = 0
           effect.scale = 1
+        }
+      }
+    }
+  }
+  
+  updateActiveHolds(currentTime, deltaTime) {
+    for (let track = 0; track < 4; track++) {
+      const activeHold = this.activeHolds[track]
+      if (!activeHold) continue
+      
+      const note = activeHold.note
+      
+      if (!this.keyStates[track]) {
+        this.endHold(note, track, 'MISS')
+        continue
+      }
+      
+      this.holdTickTimers[track] += deltaTime * 1000
+      if (this.holdTickTimers[track] >= this.HOLD_TICK_INTERVAL) {
+        this.holdTickTimers[track] -= this.HOLD_TICK_INTERVAL
+        this.addHoldScore(track)
+        
+        this.combo++
+        if (this.combo > this.maxCombo) {
+          this.maxCombo = this.combo
+        }
+        this.updateCombo()
+      }
+      
+      if (currentTime >= note.endTime + 150) {
+        this.endHold(note, track, 'PERFECT')
+      }
+    }
+  }
+  
+  updateHoldGlows(deltaTime) {
+    for (let i = 0; i < 4; i++) {
+      const glow = this.trackHoldGlows[i]
+      if (glow.active) {
+        glow.intensity = 0.7 + Math.sin(performance.now() / 100) * 0.3
+      } else {
+        glow.intensity *= 0.9
+        if (glow.intensity < 0.01) {
+          glow.intensity = 0
         }
       }
     }
@@ -430,24 +667,53 @@ export class GameEngine {
     
     for (let i = 0; i < 4; i++) {
       const effect = this.trackHitEffects[i]
-      if (!effect.active || effect.alpha <= 0) continue
-      
+      const glow = this.trackHoldGlows[i]
       const x = i * this.TRACK_WIDTH
-      const color = getTrackColor(i)
       
-      ctx.globalAlpha = effect.alpha * 0.3
+      if (glow.intensity > 0) {
+        const holdColor = getHoldColor()
+        ctx.globalAlpha = glow.intensity * 0.5
+        
+        const gradient = ctx.createLinearGradient(x, 0, x, this.canvas.height)
+        gradient.addColorStop(0, 'transparent')
+        gradient.addColorStop(0.3, holdColor + Math.floor(glow.intensity * 60).toString(16).padStart(2, '0'))
+        gradient.addColorStop(0.5, holdColor + Math.floor(glow.intensity * 80).toString(16).padStart(2, '0'))
+        gradient.addColorStop(0.7, holdColor + Math.floor(glow.intensity * 60).toString(16).padStart(2, '0'))
+        gradient.addColorStop(1, 'transparent')
+        
+        ctx.fillStyle = gradient
+        ctx.fillRect(x + 5, 0, this.TRACK_WIDTH - 10, this.canvas.height)
+        
+        const hitGlow = ctx.createRadialGradient(
+          x + this.TRACK_WIDTH / 2, this.HIT_LINE_Y, 0,
+          x + this.TRACK_WIDTH / 2, this.HIT_LINE_Y, this.TRACK_WIDTH
+        )
+        hitGlow.addColorStop(0, holdColor + Math.floor(glow.intensity * 100).toString(16).padStart(2, '0'))
+        hitGlow.addColorStop(1, 'transparent')
+        
+        ctx.fillStyle = hitGlow
+        ctx.fillRect(x, this.HIT_LINE_Y - 80, this.TRACK_WIDTH, 160)
+        
+        ctx.globalAlpha = 1
+      }
       
-      const gradient = ctx.createRadialGradient(
-        x + this.TRACK_WIDTH / 2, this.HIT_LINE_Y, 0,
-        x + this.TRACK_WIDTH / 2, this.HIT_LINE_Y, this.TRACK_WIDTH
-      )
-      gradient.addColorStop(0, color)
-      gradient.addColorStop(1, 'transparent')
-      
-      ctx.fillStyle = gradient
-      ctx.fillRect(x, 0, this.TRACK_WIDTH, this.canvas.height)
-      
-      ctx.globalAlpha = 1
+      if (effect.active && effect.alpha > 0) {
+        const color = getTrackColor(i)
+        
+        ctx.globalAlpha = effect.alpha * 0.3
+        
+        const gradient = ctx.createRadialGradient(
+          x + this.TRACK_WIDTH / 2, this.HIT_LINE_Y, 0,
+          x + this.TRACK_WIDTH / 2, this.HIT_LINE_Y, this.TRACK_WIDTH
+        )
+        gradient.addColorStop(0, color)
+        gradient.addColorStop(1, 'transparent')
+        
+        ctx.fillStyle = gradient
+        ctx.fillRect(x, 0, this.TRACK_WIDTH, this.canvas.height)
+        
+        ctx.globalAlpha = 1
+      }
     }
   }
 
@@ -458,50 +724,138 @@ export class GameEngine {
       if (note.hit) continue
       
       const trackX = note.track * this.TRACK_WIDTH
-      const color = getTrackColor(note.track)
       const noteX = trackX + (this.TRACK_WIDTH - this.NOTE_WIDTH) / 2
-      const noteY = note.y
       
-      const glowGradient = ctx.createLinearGradient(noteX, noteY, noteX, noteY + this.NOTE_HEIGHT)
-      glowGradient.addColorStop(0, 'transparent')
-      glowGradient.addColorStop(0.3, color + '60')
-      glowGradient.addColorStop(0.7, color + '60')
-      glowGradient.addColorStop(1, 'transparent')
+      if (note.type === NOTE_TYPE.HOLD) {
+        this.drawHoldNote(ctx, note, trackX, noteX)
+      } else {
+        this.drawNormalNote(ctx, note, trackX, noteX)
+      }
+    }
+  }
+  
+  drawNormalNote(ctx, note, trackX, noteX) {
+    const color = getTrackColor(note.track)
+    const noteY = note.y
+    
+    const glowGradient = ctx.createLinearGradient(noteX, noteY, noteX, noteY + this.NOTE_HEIGHT)
+    glowGradient.addColorStop(0, 'transparent')
+    glowGradient.addColorStop(0.3, color + '60')
+    glowGradient.addColorStop(0.7, color + '60')
+    glowGradient.addColorStop(1, 'transparent')
+    
+    ctx.fillStyle = glowGradient
+    ctx.fillRect(trackX + 5, noteY - 20, this.TRACK_WIDTH - 10, this.NOTE_HEIGHT + 40)
+    
+    ctx.shadowColor = color
+    ctx.shadowBlur = 25
+    
+    const noteGradient = ctx.createLinearGradient(noteX, noteY, noteX, noteY + this.NOTE_HEIGHT)
+    noteGradient.addColorStop(0, color)
+    noteGradient.addColorStop(0.5, this.lightenColor(color, 20))
+    noteGradient.addColorStop(1, color)
+    
+    ctx.fillStyle = noteGradient
+    this.roundRect(ctx, noteX, noteY, this.NOTE_WIDTH, this.NOTE_HEIGHT, 8)
+    ctx.fill()
+    
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.4)'
+    this.roundRect(ctx, noteX + 6, noteY + 6, this.NOTE_WIDTH - 12, this.NOTE_HEIGHT / 2 - 6, 4)
+    ctx.fill()
+    
+    ctx.shadowBlur = 0
+    
+    const distanceToLine = Math.abs(noteY + this.NOTE_HEIGHT / 2 - this.HIT_LINE_Y)
+    if (distanceToLine < 100) {
+      const highlightAlpha = 1 - distanceToLine / 100
+      ctx.globalAlpha = highlightAlpha * 0.5
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 3
+      ctx.setLineDash([5, 5])
+      this.roundRect(ctx, noteX - 4, noteY - 4, this.NOTE_WIDTH + 8, this.NOTE_HEIGHT + 8, 10)
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.globalAlpha = 1
+    }
+  }
+  
+  drawHoldNote(ctx, note, trackX, noteX) {
+    const holdColor = getHoldColor()
+    const headY = note.y
+    const duration = note.duration
+    const tailY = headY + (duration / 1000) * this.NOTE_SPEED
+    
+    if (note.holdStarted) {
+      const passedY = this.HIT_LINE_Y - this.NOTE_HEIGHT / 2
+      if (passedY < tailY) {
+        const bodyStartY = Math.max(headY, this.HIT_LINE_Y - this.NOTE_HEIGHT / 2)
+        this.drawHoldBody(ctx, noteX, trackX, bodyStartY, tailY, holdColor, 0.5)
+      }
+    } else {
+      this.drawHoldBody(ctx, noteX, trackX, headY, tailY, holdColor, 1)
+    }
+    
+    if (!note.holdStarted) {
+      ctx.shadowColor = holdColor
+      ctx.shadowBlur = 30
       
-      ctx.fillStyle = glowGradient
-      ctx.fillRect(trackX + 5, noteY - 20, this.TRACK_WIDTH - 10, this.NOTE_HEIGHT + 40)
+      const headGradient = ctx.createLinearGradient(noteX, headY, noteX, headY + this.NOTE_HEIGHT)
+      headGradient.addColorStop(0, holdColor)
+      headGradient.addColorStop(0.5, this.lightenColor(holdColor, 20))
+      headGradient.addColorStop(1, holdColor)
       
-      ctx.shadowColor = color
-      ctx.shadowBlur = 25
-      
-      const noteGradient = ctx.createLinearGradient(noteX, noteY, noteX, noteY + this.NOTE_HEIGHT)
-      noteGradient.addColorStop(0, color)
-      noteGradient.addColorStop(0.5, this.lightenColor(color, 20))
-      noteGradient.addColorStop(1, color)
-      
-      ctx.fillStyle = noteGradient
-      this.roundRect(ctx, noteX, noteY, this.NOTE_WIDTH, this.NOTE_HEIGHT, 8)
+      ctx.fillStyle = headGradient
+      this.roundRect(ctx, noteX, headY, this.NOTE_WIDTH, this.NOTE_HEIGHT, 8)
       ctx.fill()
       
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.4)'
-      this.roundRect(ctx, noteX + 6, noteY + 6, this.NOTE_WIDTH - 12, this.NOTE_HEIGHT / 2 - 6, 4)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)'
+      this.roundRect(ctx, noteX + 6, headY + 6, this.NOTE_WIDTH - 12, this.NOTE_HEIGHT / 2 - 6, 4)
       ctx.fill()
+      
+      ctx.font = 'bold 16px Arial'
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)'
+      ctx.textAlign = 'center'
+      ctx.fillText('HOLD', noteX + this.NOTE_WIDTH / 2, headY + this.NOTE_HEIGHT + 20)
       
       ctx.shadowBlur = 0
       
-      const distanceToLine = Math.abs(noteY + this.NOTE_HEIGHT / 2 - this.HIT_LINE_Y)
+      const distanceToLine = Math.abs(headY + this.NOTE_HEIGHT / 2 - this.HIT_LINE_Y)
       if (distanceToLine < 100) {
         const highlightAlpha = 1 - distanceToLine / 100
         ctx.globalAlpha = highlightAlpha * 0.5
         ctx.strokeStyle = '#ffffff'
         ctx.lineWidth = 3
         ctx.setLineDash([5, 5])
-        this.roundRect(ctx, noteX - 4, noteY - 4, this.NOTE_WIDTH + 8, this.NOTE_HEIGHT + 8, 10)
+        this.roundRect(ctx, noteX - 4, headY - 4, this.NOTE_WIDTH + 8, this.NOTE_HEIGHT + 8, 10)
         ctx.stroke()
         ctx.setLineDash([])
         ctx.globalAlpha = 1
       }
     }
+  }
+  
+  drawHoldBody(ctx, noteX, trackX, startY, endY, color, alpha) {
+    const bodyWidth = this.NOTE_WIDTH * 0.85
+    const bodyX = noteX + (this.NOTE_WIDTH - bodyWidth) / 2
+    const bodyHeight = endY - startY
+    
+    if (bodyHeight <= 0) return
+    
+    ctx.globalAlpha = alpha
+    
+    const bodyGradient = ctx.createLinearGradient(bodyX, startY, bodyX, endY)
+    bodyGradient.addColorStop(0, color + '60')
+    bodyGradient.addColorStop(0.5, color + '80')
+    bodyGradient.addColorStop(1, color + '60')
+    
+    ctx.fillStyle = bodyGradient
+    this.roundRect(ctx, bodyX, startY, bodyWidth, bodyHeight, 6)
+    ctx.fill()
+    
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.2)'
+    ctx.fillRect(bodyX + bodyWidth / 2 - 3, startY, 6, bodyHeight)
+    
+    ctx.globalAlpha = 1
   }
 
   drawHitLine() {
