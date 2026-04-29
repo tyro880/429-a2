@@ -15,6 +15,7 @@
       :accuracy="finalAccuracy"
       :judgements="finalJudgements"
       :songName="selectedSong?.name"
+      :songId="selectedSong?.id"
       @back="goToHome"
       @retry="() => startGame(selectedSong)"
     />

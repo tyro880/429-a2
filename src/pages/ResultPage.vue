@@ -113,6 +113,10 @@ export default {
     songName: {
       type: String,
       required: true
+    },
+    songId: {
+      type: String,
+      required: true
     }
   },
   emits: ['back', 'retry'],
@@ -135,10 +139,8 @@ export default {
     }
     
     const saveAndReturn = () => {
-      const songId = props.songName.toLowerCase().replace(/\s+/g, '-')
-      
       saveScore(
-        songId,
+        props.songId,
         props.songName,
         playerName.value.trim() || 'Anonymous',
         props.score,

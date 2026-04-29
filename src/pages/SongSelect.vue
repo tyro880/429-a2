@@ -9,12 +9,13 @@
     </div>
     
     <div class="song-grid">
-      <div 
+      <button 
         v-for="song in songs" 
         :key="song.id"
         class="song-card"
         :style="{ '--accent-color': song.color }"
         @click="selectSong(song)"
+        type="button"
       >
         <div class="card-header">
           <div class="difficulty-badge" :class="song.difficulty.toLowerCase()">
@@ -41,12 +42,7 @@
             <span>{{ song.notes.length }} 音符</span>
           </div>
         </div>
-        
-        <div class="hover-overlay">
-          <span class="play-icon">▶</span>
-          <span class="play-text">开始游玩</span>
-        </div>
-      </div>
+      </button>
     </div>
     
     <div class="controls-hint">
@@ -162,6 +158,11 @@ export default {
   cursor: pointer;
   transition: all 0.3s ease;
   overflow: hidden;
+  outline: none;
+  box-shadow: none;
+  text-align: left;
+  font: inherit;
+  color: inherit;
 }
 
 .song-card:hover {
@@ -260,35 +261,7 @@ export default {
   margin-right: 6px;
 }
 
-.hover-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--accent-color);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
 
-.song-card:hover .hover-overlay {
-  opacity: 0.95;
-}
-
-.play-icon {
-  font-size: 48px;
-  margin-bottom: 12px;
-}
-
-.play-text {
-  color: white;
-  font-size: 18px;
-  font-weight: 700;
-}
 
 .controls-hint {
   text-align: center;

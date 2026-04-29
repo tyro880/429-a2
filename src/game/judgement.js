@@ -5,9 +5,9 @@ export const JUDGEMENT = {
 }
 
 export const JUDGEMENT_WINDOW = {
-  PERFECT: 40,
-  GOOD: 80,
-  MISS: 120
+  PERFECT: 70,
+  GOOD: 140,
+  MISS: 200
 }
 
 export const SCORE = {
